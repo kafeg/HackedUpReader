@@ -108,3 +108,46 @@ it with inferior software - I like my e-books kerned, hyphenated and
 justified.
 
 Contributing author: Sergey Alekseyev <varnie29a@mail.ru>
+
+## Paperwhite 2 with firmware 5.12.2.2
+
+The [PW2 build](tools/pw2/) packages the XCB reader for the Kindle's
+32-bit ARM EABI. It fixes a crash during shutdown when CoolReader releases
+a reference to its static empty value.
+
+Build with Docker and an ARMv5-capable Docker runner. Docker Desktop uses
+emulation on macOS. The build uses a pinned Debian Jessie image and verifies
+the archived package indexes before installing build dependencies.
+
+```sh
+./tools/pw2/build.sh
+./tools/pw2/stage.sh /Volumes/Kindle
+```
+
+The build produces `build-pw2/hackedupreader-pw2.tar.gz` and an ELF ABI report.
+For a new installation, the staging script copies the reader and its assets to
+`hackedupreader/` on the USB volume. For an existing installation, it saves the
+original executable as `hackedupreader/bin/cr3.before-pw2` and replaces the
+executable. Reader settings, bookmarks and books stay in their current locations.
+
+Eject the Kindle and disconnect USB before running the reader. To open an FB2
+from an existing Kindle terminal or KUAL launcher, pass the file path as one
+argument:
+
+```sh
+/mnt/us/hackedupreader/bin/cr3 '/mnt/us/documents/Example.fb2'
+```
+
+To use your own fonts, put the TTF or OTF files in
+`hackedupreader/fonts/` on the USB volume. Pick the family and font size in
+HackedUpReader settings. Those choices are stored in
+`hackedupreader/.settings/cr3.ini`.
+
+To restore a reader that was already installed before staging:
+
+```sh
+./tools/pw2/stage.sh /Volumes/Kindle rollback
+```
+
+For opening FB2 books from the Kindle library, see the
+[KPVBooklet PW2 fork](https://github.com/kafeg/kpvbooklet/tree/pw2-5.12).

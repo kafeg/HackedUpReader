@@ -32,13 +32,18 @@
 #include <signal.h>
 
 #include <xcb/xcb.h>
+#if USE_FONTCONFIG == 1
+#include <fontconfig/fontconfig.h>
+#endif
 int8_t i8sample = 0;
 #define class klass
 extern "C" {
 #include <xcb/xcb_aux.h>
 #include <xcb/shm.h>
 #include <xcb/randr.h>
+#ifndef PW2_CONTAINER_BUILD
 #include <xcb/xcb_atom.h>
+#endif
 }
 #undef class
 #include <xcb/xcb_image.h>
@@ -1496,6 +1501,11 @@ int main(int argc, char **argv)
     //fontDirs.add( lString16(L"/mnt/us/hackedupreader/share/fonts/truetype/freefont") );
     //fontDirs.add( lString16(L"/root/fonts/truetype") );
     fontDirs.add( lString16(L"/mnt/us/hackedupreader/share/fonts/croscorefonts") );
+#if KINDLE_TOUCH == 1 && USE_FONTCONFIG == 1
+    if ( access("/mnt/us/hackedupreader/fonts", R_OK) == 0 ) {
+        FcConfigAppFontAddDir(NULL, reinterpret_cast<const FcChar8 *>("/mnt/us/hackedupreader/fonts"));
+    }
+#endif
     if ( !InitCREngine( argv[0], fontDirs ) ) {
         printf("Cannot init CREngine - exiting\n");
         return 2;

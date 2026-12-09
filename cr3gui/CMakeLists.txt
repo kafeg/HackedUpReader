@@ -72,12 +72,21 @@ if ( ${GUI} STREQUAL CRGUI_XCB )
     ADD_DEFINITIONS( -DUSE_FONTCONFIG=1 )
     SET(CR3_SOURCES ${CR3_SOURCES} src/cr3xcb.cpp)
 
-    find_package(PkgConfig)
-    pkg_check_modules(XCB_PKG xcb xcb-aux xcb-atom xcb-image xcb-keysyms xcb-randr xcb-shm)
-    # hacky, should be a module that checks and resolves the library path
-    FOREACH(VAL ${XCB_PKG_LDFLAGS})
-        SET(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${VAL}")
-    ENDFOREACH()
+    find_package(PkgConfig REQUIRED)
+    IF(PW2_CONTAINER_BUILD)
+        pkg_check_modules(XCB_PKG REQUIRED xcb xcb-image xcb-keysyms xcb-util xcb-randr xcb-shm)
+        EXECUTE_PROCESS(COMMAND ${CMAKE_C_COMPILER} -print-multiarch
+            OUTPUT_VARIABLE MULTIARCH OUTPUT_STRIP_TRAILING_WHITESPACE)
+        ADD_DEFINITIONS(-DPW2_CONTAINER_BUILD=1)
+        SET(EXTRA_LIBS ${EXTRA_LIBS}
+            /usr/lib/${MULTIARCH}/libxcb-image.a
+            /usr/lib/${MULTIARCH}/libxcb-keysyms.a
+            /usr/lib/${MULTIARCH}/libxcb-util.a
+            xcb-randr xcb-shm xcb)
+    ELSE()
+        pkg_check_modules(XCB_PKG xcb xcb-aux xcb-atom xcb-image xcb-keysyms xcb-randr xcb-shm)
+        SET(EXTRA_LIBS ${EXTRA_LIBS} ${XCB_PKG_LDFLAGS})
+    ENDIF()
 
     FIND_PACKAGE(Fontconfig REQUIRED)
     INCLUDE_DIRECTORIES(${FONTCONFIG_INCLUDE_DIR})

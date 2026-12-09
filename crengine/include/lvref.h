@@ -201,11 +201,16 @@ template <class T> class LVRef
 private:
     ref_count_rec_t * _ptr;
     //========================================
-    ref_count_rec_t * AddRef() const { ++_ptr->_refcount; return _ptr; }
+    ref_count_rec_t * AddRef() const
+    {
+        if ( _ptr != &ref_count_rec_t::null_ref )
+            ++_ptr->_refcount;
+        return _ptr;
+    }
     //========================================
     void Release()
     { 
-        if (--_ptr->_refcount == 0) 
+        if ( _ptr != &ref_count_rec_t::null_ref && --_ptr->_refcount == 0 )
         {
             if ( _ptr->_obj )
                 delete (reinterpret_cast<T*>(_ptr->_obj));
@@ -225,7 +230,7 @@ public:
 
     /// Default constructor.
     /** Initializes pointer to NULL */
-    LVRef() : _ptr(&ref_count_rec_t::null_ref) { ref_count_rec_t::null_ref._refcount++; }
+    LVRef() : _ptr(&ref_count_rec_t::null_ref) { }
 
     /// Constructor by object pointer.
     /** Initializes pointer to given value 
@@ -238,7 +243,6 @@ public:
         }
         else
         {
-            ref_count_rec_t::null_ref._refcount++;
             _ptr = &ref_count_rec_t::null_ref;
         }
     }
@@ -255,7 +259,7 @@ public:
 
     /// Clears pointer.
     /** Sets object pointer to NULL. */
-    void Clear() { Release(); _ptr = &ref_count_rec_t::null_ref; ++_ptr->_refcount; }
+    void Clear() { Release(); _ptr = &ref_count_rec_t::null_ref; }
 
     /// Copy operator.
     /** Duplicates a pointer from specified reference. 
