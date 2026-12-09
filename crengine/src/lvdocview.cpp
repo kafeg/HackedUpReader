@@ -1721,9 +1721,9 @@ void LVDocView::drawPageHeader(LVDrawBuf * drawbuf, const lvRect & headerRc,
             #endif
 		}
 		if (phi & PGHDR_AUTHOR && !authors.empty()) {
+			#if KINDLE_TOUCH!=1
 			if (!title.empty())
 				authors += L'.';
-			#if KINDLE_TOUCH!=1
 			authorsw = m_infoFont->getTextWidth(authors.c_str(),
 					authors.length());
             #endif
@@ -1742,7 +1742,12 @@ void LVDocView::drawPageHeader(LVDrawBuf * drawbuf, const lvRect & headerRc,
             text = authors + "  " + title;
 		}
         #else
-		    text = authors + L"  " + title;
+		    text = title;
+		    if ( !authors.empty() ) {
+		        if ( !text.empty() )
+		            text += L"  ";
+		        text += authors;
+		    }
         #endif
 	}
 	lvRect newcr = headerRc;

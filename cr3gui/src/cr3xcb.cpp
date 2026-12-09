@@ -728,7 +728,8 @@ static struct atom {
     {"ACTIVE_DOC_CURRENT_PAGE", 0},
     {"ACTIVE_DOC_PAGES_COUNT", 0},
     {"ACTIVE_DOC_WINDOW_ID", 0},
-    {"ACTIVE_DOC_COVER_IMAGE", 0}
+    {"ACTIVE_DOC_COVER_IMAGE", 0},
+    {"_NET_WM_NAME", 0}
 };
 
 cr_rotate_angle_t readXCBScreenRotationAngle()
@@ -847,7 +848,11 @@ public:
             }
         }
         set_prop_str(1, UnicodeToUtf8(props->getStringDef(DOC_PROP_AUTHORS)).c_str());
-        set_prop_str(2, UnicodeToUtf8(props->getStringDef(DOC_PROP_TITLE)).c_str());
+        lString16 title = props->getStringDef(DOC_PROP_TITLE);
+        set_prop_str(2, UnicodeToUtf8(title).c_str());
+        if ( title.empty() )
+            title = props->getStringDef(DOC_PROP_FILE_NAME);
+        set_prop_str(14, UnicodeToUtf8(title).c_str());
         set_prop_str(3, UnicodeToUtf8(props->getStringDef(DOC_PROP_FILE_NAME)).c_str());
         set_prop_str(4, UnicodeToUtf8(props->getStringDef(DOC_PROP_FILE_PATH)).c_str());
         set_prop_str(5, UnicodeToUtf8(props->getStringDef(DOC_PROP_SERIES_NAME)).c_str() );
