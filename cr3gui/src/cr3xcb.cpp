@@ -1109,11 +1109,19 @@ bool CRXCBWindowManager::getBatteryStatus( int & percent, bool & charging )
 
 void sigquit_handler(int)
 {
-    if (main_win) {
-        ((CRXCBWindowManager*)main_win->getWindowManager())->handleEvent(new CRGUICommandEvent(MCMD_QUIT, 0));
-    }
-    CRLog::info("sigquit_handler\n");
-
+    // A second instance is taking over: it sends SIGQUIT and kills this process
+    // a second later. The normal quit path (window manager destructor ->
+    // closing()) never runs here, so the reading position of the open book is
+    // lost unless it is written now. Saving from a handler is not
+    // async-signal-safe, but the process is about to die either way, and a lost
+    // position is what the reader actually notices.
+    static volatile sig_atomic_t entered = 0;
+    if ( entered )
+        _exit(1);
+    entered = 1;
+    CRLog::info("sigquit_handler: saving reading position before exit");
+    if ( main_win )
+        main_win->closing();
     exit(0);
 }
 
@@ -1790,6 +1798,9 @@ int main(int argc, char **argv)
                 winman.runEventLoop();
             }
         }
+        // past this point the window manager destructor owns the window:
+        // keep the signal handlers away from a pointer it is about to free
+        main_win = NULL;
     }
     }
     HyphMan::uninit();
