@@ -1000,7 +1000,7 @@ class XCBDocViewWin : public V3DocViewWin
 // Kindles (Touch is yoshi, the Paperwhites are wario/celeste and so on), so the
 // files are looked up once at runtime instead of being hard coded for a single
 // model. When no file is found, the firmware is asked over lipc; that costs a
-// process, so it is polled at most once a minute.
+// process, so it is polled every few minutes at most.
 static const char *battery_capacity_globs[] = {
 	"/sys/devices/system/*_battery/*/battery_capacity",
 	"/sys/class/power_supply/*/capacity",
@@ -1036,6 +1036,8 @@ static lString8 find_readable_file( const char * const * patterns )
 	}
 	return found;
 }
+
+#define LIPC_BATTERY_POLL_SECONDS 180
 
 /// battery level in percent as reported by the Kindle firmware, -1 if unknown
 static int read_lipc_battery_level()
@@ -1078,7 +1080,8 @@ bool CRXCBWindowManager::getBatteryStatus( int & percent, bool & charging )
 		static time_t lastLipcCall = 0;
 		static int lastLipcValue = -1;
 		time_t now = time(NULL);
-		if ( lastLipcCall==0 || now-lastLipcCall>=60 || now<lastLipcCall ) {
+		if ( lastLipcCall==0 || now-lastLipcCall>=LIPC_BATTERY_POLL_SECONDS
+				|| now<lastLipcCall ) {
 			lastLipcCall = now;
 			lastLipcValue = read_lipc_battery_level();
 		}
