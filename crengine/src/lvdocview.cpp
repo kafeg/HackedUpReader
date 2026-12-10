@@ -5484,6 +5484,18 @@ void LVDocView::propsUpdateDefaults(CRPropRef props) {
 		props->setString(PROP_FONT_FACE, list[0]);
         props->setStringDef(PROP_FALLBACK_FONT_FACE, props->getStringDef(PROP_FONT_FACE,
                         defFontFace.c_str()));
+	// The status line has a font of its own, and its default value is a list of
+	// desktop font names. When none of them is installed, the font manager picks
+	// an arbitrary face, which on e-ink devices often covers Latin only: the book
+	// title in the page header is then drawn as blanks, because glyphs that are
+	// missing are replaced by the default character. Use the text font instead.
+	lString16 textFontFace = props->getStringDef(PROP_FONT_FACE, defFontFace.c_str());
+	if (list.length() > 0 && !list.contains(props->getStringDef(PROP_STATUS_FONT_FACE,
+			defStatusFontFace.c_str())))
+		props->setString(PROP_STATUS_FONT_FACE, textFontFace);
+	// An empty fallback face switches glyph substitution off altogether.
+	if (props->getStringDef(PROP_FALLBACK_FONT_FACE, "").empty())
+		props->setString(PROP_FALLBACK_FONT_FACE, textFontFace);
 #if KINDLE_TOUCH==1
     props->setIntDef(PROP_FONT_SIZE,
 	    m_font_sizes[m_font_sizes.length() * 2 / 8]);
