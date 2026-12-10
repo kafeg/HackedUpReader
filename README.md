@@ -112,8 +112,19 @@ Contributing author: Sergey Alekseyev <varnie29a@mail.ru>
 ## Paperwhite 2 with firmware 5.12.2.2
 
 The [PW2 build](tools/pw2/) packages the XCB reader for the Kindle's
-32-bit ARM EABI. It fixes a crash during shutdown when CoolReader releases
-a reference to its static empty value.
+32-bit ARM EABI.
+
+Fixes in this fork, besides the build itself:
+
+- a crash when the reader quits, as CoolReader releases a reference to
+  its static empty value
+- the book title comes first in the page header, and is published as
+  `_NET_WM_NAME` for the window manager
+- the page header falls back to the text font when its own font is not
+  installed, so a title outside Latin is no longer drawn as blanks
+- the battery files are looked up in sysfs at runtime, with lipc as a
+  fallback, instead of a path that only exists on the Kindle Touch; with
+  no battery information the indicator is hidden instead of stuck at 1%
 
 Build with Docker and an ARMv5-capable Docker runner. Docker Desktop uses
 emulation on macOS. The build uses a pinned Debian Jessie image and verifies
