@@ -20,6 +20,7 @@ docker run --rm --platform linux/arm/v5 --network none \
         readelf -h -l -d -V cr3gui/cr3 > /out/cr3-abi.txt
         grep -q "Requesting program interpreter: /lib/ld-linux.so.3" /out/cr3-abi.txt
         cd /out/package
+        rm -rf hackedupreader
         tar -xzf /src/packages/kindle_touch/install/hackedupreader-0.4.1.tar.gz
         install -m 755 /out/compile/cr3gui/cr3 hackedupreader/bin/cr3
         tar -czf /out/hackedupreader-pw2.tar.gz hackedupreader
