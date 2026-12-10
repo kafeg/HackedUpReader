@@ -54,6 +54,8 @@ extern "C" {
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
+#include <glob.h>
+#include <time.h>
 
 #define XCB_ALL_PLANES ~0
 
@@ -157,12 +159,12 @@ _read_int_file(const char *filename)
     FILE *f = fopen(filename, "r");
     if (f) {
         if (1 != fscanf(f, "%d", &res))
-            res = 0;
+            res = -1;
         fclose(f);
         return res;
     } else {
        fprintf(stderr, "_read_int_file(%s): %s\n", filename, strerror(errno));
-       return 1;
+       return -1;
     }
 }
 
@@ -740,6 +742,10 @@ cr_rotate_angle_t readXCBScreenRotationAngle()
 
     cookie = xcb_randr_get_screen_info(connection, screen->root);
     reply = xcb_randr_get_screen_info_reply(connection, cookie, NULL);
+    if (!reply) {
+        CRLog::error("cannot read screen rotation");
+        return CR_ROTATE_ANGLE_0;
+    }
 
     rotation = (xcb_randr_rotation_t)reply->rotation;
     free(reply);
@@ -778,6 +784,10 @@ protected:
         for(int i = 0; i < atoms_cnt; i++) {
             cookie = xcb_intern_atom_unchecked(connection, 0, strlen(atoms[i].name), atoms[i].name);
             reply = xcb_intern_atom_reply(connection, cookie, NULL);
+            if (!reply) {
+                CRLog::error("cannot intern atom %s", atoms[i].name);
+                continue;
+            }
             atoms[i].atom = reply->atom;
             free(reply);
         }
@@ -916,7 +926,8 @@ public:
 
 
     CRXCBWindowManager( int dx, int dy )
-    : CRGUIWindowManager(NULL), keysyms(NULL)
+    : CRGUIWindowManager(NULL), wm_protocols_atom(0), wm_delete_window_atom(0),
+      keysyms(NULL), visibility(XCB_VISIBILITY_UNOBSCURED)
     {
         CRXCBScreen * s = new CRXCBScreen( dx, dy );
         _screen = s;
@@ -985,32 +996,112 @@ class XCBDocViewWin : public V3DocViewWin
         }
 };
 
-// The files that contain the charging information.
-// Could theoretically be read from /etc/kdb.src/yoshi/system/daemon/powerd/SYS_CHARGING_FILE
-static const char *kindle_touch_charging = "/sys/devices/platform/fsl-usb2-udc/charging";
-static const char *kindle_pw_charging =    "/sys/devices/platform/aplite_charger.0/charging";
+// Battery and charging information live at different sysfs paths on different
+// Kindles (Touch is yoshi, the Paperwhites are wario/celeste and so on), so the
+// files are looked up once at runtime instead of being hard coded for a single
+// model. When no file is found, the firmware is asked over lipc; that costs a
+// process, so it is polled at most once a minute.
+static const char *battery_capacity_globs[] = {
+	"/sys/devices/system/*_battery/*/battery_capacity",
+	"/sys/class/power_supply/*/capacity",
+	NULL
+};
+static const char *battery_charging_globs[] = {
+	"/sys/devices/platform/fsl-usb2-udc/charging",
+	"/sys/devices/platform/*_charger*/charging",
+	NULL
+};
+static const char *battery_status_globs[] = {
+	"/sys/class/power_supply/*/status",
+	NULL
+};
+
+/// returns the first readable file matching one of the patterns, empty if none
+static lString8 find_readable_file( const char * const * patterns )
+{
+	lString8 found;
+	for ( int i=0; patterns[i]!=NULL && found.empty(); i++ ) {
+		glob_t g;
+		int rc = glob( patterns[i], 0, NULL, &g );
+		if ( rc==0 ) {
+			for ( size_t k=0; k<g.gl_pathc; k++ ) {
+				if ( access( g.gl_pathv[k], R_OK )==0 ) {
+					found = lString8( g.gl_pathv[k] );
+					break;
+				}
+			}
+		}
+		if ( rc==0 || rc==GLOB_NOMATCH )
+			globfree( &g );
+	}
+	return found;
+}
+
+/// battery level in percent as reported by the Kindle firmware, -1 if unknown
+static int read_lipc_battery_level()
+{
+	int percent = -1;
+	FILE * p = popen("lipc-get-prop com.lab126.powerd battLevel 2>/dev/null", "r");
+	if ( p==NULL )
+		return -1;
+	if ( 1 != fscanf(p, "%d", &percent) )
+		percent = -1;
+	pclose(p);
+	return percent;
+}
 
 bool CRXCBWindowManager::getBatteryStatus( int & percent, bool & charging )
 {
-	/* hard coded battery info for the Kindle Touch */
 #ifndef __arm__
-	// debug
+	// desktop build: pretend the battery is full
 	charging = false;
 	percent = 100;
-#else
-	if (LVFileExists(lString16(kindle_touch_charging))) {
-		charging = _read_int_file(kindle_touch_charging);
-	} else if (LVFileExists(lString16(kindle_pw_charging))) {
-		charging = _read_int_file(kindle_pw_charging);
-	} else {
-		// can't find any known charging file
-		charging = false;
-	}
-	// File configured in /etc/kdb.src/yoshi/system/daemon/powerd/sys_battery_capacity
-	percent = _read_int_file("/sys/devices/system/yoshi_battery/yoshi_battery0/battery_capacity");
-#endif
-	CRLog::trace("getBatteryStatus: percent %d; charging %d", percent, charging);
 	return true;
+#else
+	static bool probed = false;
+	static lString8 capacityFile;
+	static lString8 chargingFile;
+	static lString8 statusFile;
+	if ( !probed ) {
+		probed = true;
+		capacityFile = find_readable_file( battery_capacity_globs );
+		chargingFile = find_readable_file( battery_charging_globs );
+		statusFile = find_readable_file( battery_status_globs );
+		CRLog::info("battery files: capacity=%s, charging=%s, status=%s",
+				capacityFile.empty() ? "none" : capacityFile.c_str(),
+				chargingFile.empty() ? "none" : chargingFile.c_str(),
+				statusFile.empty() ? "none" : statusFile.c_str());
+	}
+
+	int value = capacityFile.empty() ? -1 : _read_int_file( capacityFile.c_str() );
+	if ( value<0 ) {
+		static time_t lastLipcCall = 0;
+		static int lastLipcValue = -1;
+		time_t now = time(NULL);
+		if ( lastLipcCall==0 || now-lastLipcCall>=60 || now<lastLipcCall ) {
+			lastLipcCall = now;
+			lastLipcValue = read_lipc_battery_level();
+		}
+		value = lastLipcValue;
+	}
+	if ( value<0 ) {
+		// unknown: leave the indicator alone instead of showing a wrong value
+		CRLog::trace("getBatteryStatus: no battery information");
+		return false;
+	}
+	if ( value>100 )
+		value = 100;
+	percent = value;
+
+	charging = false;
+	if ( !chargingFile.empty() )
+		charging = _read_int_file( chargingFile.c_str() )>0;
+	else if ( !statusFile.empty() )
+		charging = _read_status_file( statusFile.c_str() )==CHARGING;
+
+	CRLog::trace("getBatteryStatus: percent %d; charging %d", percent, charging?1:0);
+	return true;
+#endif
 }
 
 void sigquit_handler(int)
@@ -1042,7 +1133,7 @@ void sigusr1_handler(int)
     xcb_flush(connection);
 
     int fifo = open(CR3_FIFO, O_RDONLY);
-    if (!fifo)
+    if (fifo < 0)
         return;
 
     char buf[NAME_MAX];
@@ -1140,6 +1231,7 @@ void CRXCBWindowManager::forwardSystemEvents( bool waitForEvent )
                     _stopFlag = true;
                 }
             }
+            break;
         case XCB_KEY_RELEASE:
             {
                 xcb_key_press_event_t *release = (xcb_key_press_event_t *)event;
@@ -1324,13 +1416,17 @@ int CRXCBWindowManager::runEventLoop()
 
     cookie = xcb_intern_atom_unchecked(connection, 0, strlen("WM_DELETE_WINDOW"), "WM_DELETE_WINDOW");
     reply = xcb_intern_atom_reply(connection, cookie, NULL);
-    wm_delete_window_atom = reply->atom;
-    free(reply);
+    if (reply) {
+        wm_delete_window_atom = reply->atom;
+        free(reply);
+    }
 
     cookie = xcb_intern_atom_unchecked(connection, 0, strlen("WM_PROTOCOLS"), "WM_PROTOCOLS");
     reply = xcb_intern_atom_reply(connection, cookie, NULL);
-    wm_protocols_atom = reply->atom;
-    free(reply);
+    if (reply) {
+        wm_protocols_atom = reply->atom;
+        free(reply);
+    }
 
 //    static bool alt_pressed = false;
 
